@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Space Cadet Pinball</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body { margin: 0; background: #000; color: #fff; font-family: system-ui, sans-serif; }
+    #game-container { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; }
+    iframe, canvas { width: 100%; height: 100%; border: none; }
+    .controls { position: fixed; bottom: 10px; left: 0; right: 0; display: flex; justify-content: space-around; pointer-events: none; }
+    .controls button { pointer-events: auto; background: rgba(255,255,255,0.2); color: white; border: 1px solid #fff; padding: 12px 20px; border-radius: 8px; font-size: 16px; }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <!-- Placeholder until full WASM build is placed here -->
+    <div style="text-align:center; padding: 2rem;">
+      <h1>Space Cadet Pinball</h1>
+      <p>Web / Telegram Mini App build</p>
+      <p>Drop the Emscripten-built SpaceCadetPinball.html / .js / .wasm / .data + open-cadet assets into this repo and update the iframe or canvas loader below.</p>
+      <p><a href="https://github.com/cartiercode/SpaceCadetPinball" style="color:#8cf">Engine fork</a> · 
+         <a href="https://github.com/cartiercode/open-cadet" style="color:#8cf">CC0 assets</a></p>
+    </div>
+  </div>
+
+  <!-- Example mobile touch controls (wire to game input later) -->
+  <div class="controls">
+    <button id="left-flipper">Left (Z)</button>
+    <button id="plunger">Launch (Space)</button>
+    <button id="right-flipper">Right (/)</button>
+  </div>
+
+  <script>
+    // Telegram Mini App init
+    if (window.Telegram && Telegram.WebApp) {
+      Telegram.WebApp.ready();
+      Telegram.WebApp.expand();
+      Telegram.WebApp.setHeaderColor('#000000');
+      Telegram.WebApp.setBackgroundColor('#000000');
+      console.log('Running inside Telegram as Mini App');
+    }
+
+    // Placeholder button handlers — replace with actual game input once WASM is integrated
+    document.getElementById('left-flipper').addEventListener('pointerdown', () => console.log('left flipper'));
+    document.getElementById('right-flipper').addEventListener('pointerdown', () => console.log('right flipper'));
+    document.getElementById('plunger').addEventListener('pointerdown', () => console.log('plunger'));
+  </script>
+</body>
+</html>
