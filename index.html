@@ -2,50 +2,101 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>Space Cadet Pinball</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>Space Cadet Pinball (Open Cadet data)</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    body { margin: 0; background: #000; color: #fff; font-family: system-ui, sans-serif; }
-    #game-container { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; }
-    iframe, canvas { width: 100%; height: 100%; border: none; }
-    .controls { position: fixed; bottom: 10px; left: 0; right: 0; display: flex; justify-content: space-around; pointer-events: none; }
-    .controls button { pointer-events: auto; background: rgba(255,255,255,0.2); color: white; border: 1px solid #fff; padding: 12px 20px; border-radius: 8px; font-size: 16px; }
+    :root { --tg-top: 0px; --tg-bottom: 0px; }
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+    body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+    #stage {
+      position: fixed; inset: 0;
+      padding-top: calc(env(safe-area-inset-top, 0px) + var(--tg-top));
+      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--tg-bottom));
+      display: flex; align-items: center; justify-content: center;
+    }
+    canvas#game { display: block; outline: none; background: #000; image-rendering: pixelated; touch-action: none; }
+    #status { position: fixed; left: 0; right: 0; top: 45%; text-align: center; color: #9ad; font: 14px system-ui, sans-serif; pointer-events: none; }
+    /* Touch zones: visual placeholders until the engine input bridge lands (see PLAN.md, M1). */
+    #zones { position: fixed; inset: 0; pointer-events: none; display: none; }
+    body.touch #zones { display: block; }
+    .zone { position: absolute; bottom: 0; height: 22%; opacity: 0.0; }
+    #zone-left { left: 0; width: 40%; }
+    #zone-right { right: 0; width: 40%; }
+    #zone-plunger { left: 40%; width: 20%; }
   </style>
 </head>
 <body>
-  <div id="game-container">
-    <!-- Placeholder until full WASM build is placed here -->
-    <div style="text-align:center; padding: 2rem;">
-      <h1>Space Cadet Pinball</h1>
-      <p>Web / Telegram Mini App build</p>
-      <p>Drop the Emscripten-built SpaceCadetPinball.html / .js / .wasm / .data + open-cadet assets into this repo and update the iframe or canvas loader below.</p>
-      <p><a href="https://github.com/cartiercode/SpaceCadetPinball" style="color:#8cf">Engine fork</a> · 
-         <a href="https://github.com/cartiercode/open-cadet" style="color:#8cf">CC0 assets</a></p>
-    </div>
+  <div id="stage"><canvas id="game" tabindex="0"></canvas></div>
+  <div id="status">Loading…</div>
+  <div id="zones" aria-hidden="true">
+    <div class="zone" id="zone-left"></div>
+    <div class="zone" id="zone-plunger"></div>
+    <div class="zone" id="zone-right"></div>
   </div>
 
-  <!-- Example mobile touch controls (wire to game input later) -->
-  <div class="controls">
-    <button id="left-flipper">Left (Z)</button>
-    <button id="plunger">Launch (Space)</button>
-    <button id="right-flipper">Right (/)</button>
-  </div>
+  <script type="module">
+    import createPinball from './game/SpaceCadetPinball.js';
 
-  <script>
-    // Telegram Mini App init
-    if (window.Telegram && Telegram.WebApp) {
-      Telegram.WebApp.ready();
-      Telegram.WebApp.expand();
-      Telegram.WebApp.setHeaderColor('#000000');
-      Telegram.WebApp.setBackgroundColor('#000000');
-      console.log('Running inside Telegram as Mini App');
+    const canvas = document.getElementById('game');
+    const statusEl = document.getElementById('status');
+    const tg = window.Telegram && window.Telegram.WebApp;
+    const inTelegram = !!(tg && tg.platform && tg.platform !== 'unknown');
+
+    // Telegram Mini App shell
+    if (inTelegram) {
+      tg.ready();
+      tg.expand();
+      try { tg.setHeaderColor('#000000'); tg.setBackgroundColor('#000000'); } catch (e) {}
+      try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) {}
+      const applyInsets = () => {
+        const sa = tg.contentSafeAreaInset || tg.safeAreaInset || {};
+        document.documentElement.style.setProperty('--tg-top', (sa.top || 0) + 'px');
+        document.documentElement.style.setProperty('--tg-bottom', (sa.bottom || 0) + 'px');
+        fit();
+      };
+      tg.onEvent && tg.onEvent('contentSafeAreaChanged', applyInsets);
+      tg.onEvent && tg.onEvent('safeAreaChanged', applyInsets);
+      tg.onEvent && tg.onEvent('viewportChanged', () => fit());
+      applyInsets();
     }
 
-    // Placeholder button handlers — replace with actual game input once WASM is integrated
-    document.getElementById('left-flipper').addEventListener('pointerdown', () => console.log('left flipper'));
-    document.getElementById('right-flipper').addEventListener('pointerdown', () => console.log('right flipper'));
-    document.getElementById('plunger').addEventListener('pointerdown', () => console.log('plunger'));
+    if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+
+    // Fit the 600x416 table into the available stage, keeping aspect ratio.
+    const W = 600, H = 416;
+    function fit() {
+      const stage = document.getElementById('stage');
+      const vw = stage.clientWidth, vh = stage.clientHeight;
+      const s = Math.min(vw / W, vh / H);
+      canvas.style.width = Math.floor(W * s) + 'px';
+      canvas.style.height = Math.floor(H * s) + 'px';
+    }
+    window.addEventListener('resize', fit);
+    window.addEventListener('orientationchange', fit);
+    fit();
+
+    try {
+      const M = await createPinball({
+        canvas,
+        blissDataDir: '/data', // open-cadet files are preloaded here at build time
+        locateFile: (name) => new URL('./game/' + name, location.href).href,
+        onBlissEvent(type, json) {
+          if (type === 'started') {
+            statusEl.style.display = 'none';
+            canvas.focus();
+            // Note: this port defaults to language "ru_xp" (Russian XP strings).
+            // Switching with bliss_set_language('en') restarts the game instance, so do it
+            // only once here if Russian text shows up on a real device (see PLAN.md).
+          }
+        },
+      });
+      window.pinball = M;
+    } catch (err) {
+      statusEl.textContent = 'Failed to load: ' + err.message;
+      console.error(err);
+    }
   </script>
 </body>
 </html>
