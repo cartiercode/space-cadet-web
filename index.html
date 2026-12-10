@@ -5,94 +5,223 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
   <title>Space Cadet Pinball (Open Cadet data)</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23123a6b'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23cde'/%3E%3C/svg%3E">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    :root { --tg-top: 0px; --tg-bottom: 0px; }
+    :root { --top: 0px; --bottom: 0px; --ui: rgba(120,170,255,.16); --uiOn: rgba(120,200,255,.42); }
+    * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
-    body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-    #stage {
-      position: fixed; inset: 0;
-      padding-top: calc(env(safe-area-inset-top, 0px) + var(--tg-top));
-      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--tg-bottom));
-      display: flex; align-items: center; justify-content: center;
-    }
-    canvas#game { display: block; outline: none; background: #000; image-rendering: pixelated; touch-action: none; }
-    #status { position: fixed; left: 0; right: 0; top: 45%; text-align: center; color: #9ad; font: 14px system-ui, sans-serif; pointer-events: none; }
-    /* Touch zones: visual placeholders until the engine input bridge lands (see PLAN.md, M1). */
-    #zones { position: fixed; inset: 0; pointer-events: none; display: none; }
-    body.touch #zones { display: block; }
-    .zone { position: absolute; bottom: 0; height: 22%; opacity: 0.0; }
-    #zone-left { left: 0; width: 40%; }
-    #zone-right { right: 0; width: 40%; }
-    #zone-plunger { left: 40%; width: 20%; }
+    body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+           -webkit-tap-highlight-color: transparent; font: 14px system-ui, sans-serif; color: #9cf; }
+    #app { position: fixed; left: 0; right: 0;
+           top: calc(env(safe-area-inset-top, 0px) + var(--top));
+           bottom: calc(env(safe-area-inset-bottom, 0px) + var(--bottom)); }
+    #bar { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; gap: 8px; align-items: center; justify-content: center; }
+    .btn { border: 1px solid rgba(150,200,255,.45); background: var(--ui); color: #cfe6ff; border-radius: 10px;
+           font: 600 14px system-ui, sans-serif; padding: 0 14px; height: 34px; touch-action: none; cursor: pointer; }
+    .btn.on, .btn:active { background: var(--uiOn); }
+    #view { position: absolute; overflow: hidden; background: #000; }
+    canvas#game { position: absolute; top: 0; display: block; outline: none; background: #000; touch-action: none; }
+    #hud { position: absolute; display: none; }
+    #status { position: absolute; left: 0; right: 0; top: 40%; text-align: center; pointer-events: none; }
+    /* touch controls: only shown on touch devices */
+    #touch { display: none; }
+    body.touch #touch { display: block; }
+    .pad { position: absolute; bottom: 8px; height: 58px; border-radius: 14px; border: 1px solid rgba(150,200,255,.3);
+           background: var(--ui); display: flex; align-items: center; justify-content: center; color: rgba(200,225,255,.65);
+           letter-spacing: 2px; font-weight: 700; pointer-events: none; }
+    .pad.on { background: var(--uiOn); }
+    #padL { left: 8px; width: calc(50% - 60px); }
+    #padR { right: 8px; width: calc(50% - 60px); }
+    #plunger { position: absolute; right: 12px; bottom: 76px; width: 84px; height: 84px; border-radius: 50%; padding: 0; }
+    #nudge { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); display: flex; gap: 6px; }
+    #nudge .btn { width: 46px; padding: 0; }
+    /* landscape: controls live in the black side margins, not over the table */
+    #app.land .pad { height: 50px; bottom: 8px; width: var(--padw, 120px); }
+    #app.land #padL { left: 10px; }
+    #app.land #padR { right: 10px; }
+    #app.land #nudge { left: 10px; transform: none; bottom: 70px; }
+    #app.land #plunger { right: 10px; bottom: 70px; }
   </style>
 </head>
 <body>
-  <div id="stage"><canvas id="game" tabindex="0"></canvas></div>
-  <div id="status">Loading…</div>
-  <div id="zones" aria-hidden="true">
-    <div class="zone" id="zone-left"></div>
-    <div class="zone" id="zone-plunger"></div>
-    <div class="zone" id="zone-right"></div>
+  <div id="app">
+    <div id="bar">
+      <button class="btn" id="bNew" tabindex="-1">New Game</button>
+      <button class="btn" id="bPause" tabindex="-1">Pause</button>
+    </div>
+    <div id="view"><canvas id="game" tabindex="0"></canvas></div>
+    <canvas id="hud" width="208" height="392"></canvas>
+    <div id="status">Loading…</div>
+    <div id="touch">
+      <div class="pad" id="padL">LEFT</div>
+      <div class="pad" id="padR">RIGHT</div>
+      <div id="nudge">
+        <button class="btn" data-act="3" tabindex="-1" aria-label="Nudge left">&#9664;</button>
+        <button class="btn" data-act="5" tabindex="-1" aria-label="Nudge up">&#9650;</button>
+        <button class="btn" data-act="4" tabindex="-1" aria-label="Nudge right">&#9654;</button>
+      </div>
+      <button class="btn" id="plunger" data-act="2" tabindex="-1" aria-label="Plunger (hold, release to launch)">HOLD<br>PLUNGER</button>
+    </div>
   </div>
 
   <script type="module">
     import createPinball from './game/SpaceCadetPinball.js';
 
-    const canvas = document.getElementById('game');
-    const statusEl = document.getElementById('status');
+    const $ = (id) => document.getElementById(id);
+    const app = $('app'), view = $('view'), canvas = $('game'), hud = $('hud'), hudCtx = hud.getContext('2d');
+    const statusEl = $('status');
+
+    // Geometry of the engine canvas (600x416): playfield and score panel columns, measured from renders.
+    const CW = 600, CH = 416;
+    const PF = { x0: 2, x1: 358 };                   // playfield (portrait crop)
+    const HUDR = { x: 384, y: 6, w: 208, h: 392 };   // score panel (mirrored below the table in portrait)
+    const BAR = 44;
+    // bliss_input actions: 0 left flipper, 1 right flipper, 2 plunger, 3 nudge left, 4 nudge right, 5 nudge up
+    const ACT = { LEFT: 0, RIGHT: 1, PLUNGER: 2 };
+
+    let M = null, started = false, portrait = false, zoneTop = 0;
+    const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+    if (isTouch) document.body.classList.add('touch');
+    const input = (a, d) => { if (M && started) M._bliss_input(a, d); };
+
+    // ---- Telegram Mini App shell ------------------------------------------------------------
     const tg = window.Telegram && window.Telegram.WebApp;
     const inTelegram = !!(tg && tg.platform && tg.platform !== 'unknown');
-
-    // Telegram Mini App shell
     if (inTelegram) {
-      tg.ready();
-      tg.expand();
+      tg.ready(); tg.expand();
       try { tg.setHeaderColor('#000000'); tg.setBackgroundColor('#000000'); } catch (e) {}
       try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) {}
-      const applyInsets = () => {
+      const insets = () => {
         const sa = tg.contentSafeAreaInset || tg.safeAreaInset || {};
-        document.documentElement.style.setProperty('--tg-top', (sa.top || 0) + 'px');
-        document.documentElement.style.setProperty('--tg-bottom', (sa.bottom || 0) + 'px');
-        fit();
+        document.documentElement.style.setProperty('--top', (sa.top || 0) + 'px');
+        document.documentElement.style.setProperty('--bottom', (sa.bottom || 0) + 'px');
+        layout();
       };
-      tg.onEvent && tg.onEvent('contentSafeAreaChanged', applyInsets);
-      tg.onEvent && tg.onEvent('safeAreaChanged', applyInsets);
-      tg.onEvent && tg.onEvent('viewportChanged', () => fit());
-      applyInsets();
+      ['contentSafeAreaChanged', 'safeAreaChanged', 'viewportChanged'].forEach((e) => tg.onEvent && tg.onEvent(e, insets));
+      insets();
     }
 
-    if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
-
-    // Fit the 600x416 table into the available stage, keeping aspect ratio.
-    const W = 600, H = 416;
-    function fit() {
-      const stage = document.getElementById('stage');
-      const vw = stage.clientWidth, vh = stage.clientHeight;
-      const s = Math.min(vw / W, vh / H);
-      canvas.style.width = Math.floor(W * s) + 'px';
-      canvas.style.height = Math.floor(H * s) + 'px';
+    // ---- layout -----------------------------------------------------------------------------
+    // Landscape / desktop: whole 600x416 canvas scaled to fit.
+    // Portrait: the playfield alone is cropped and scaled to the screen width (the table stays upright;
+    // rotating it would lay the playfield on its side). The score panel is mirrored in a 2D canvas below.
+    function layout() {
+      const W = app.clientWidth, H = app.clientHeight, availH = H - BAR;
+      portrait = H > W * 1.1;
+      let s, vw, vh, cl;
+      if (portrait) {
+        const pw = PF.x1 - PF.x0;
+        s = Math.min(W / pw, availH * 0.66 / CH);
+        vw = Math.round(pw * s); vh = Math.round(CH * s); cl = -PF.x0 * s;
+      } else {
+        s = Math.min(W / CW, availH / CH);
+        vw = Math.round(CW * s); vh = Math.round(CH * s); cl = 0;
+      }
+      app.classList.toggle('land', !portrait);
+      app.style.setProperty('--padw', Math.max(96, Math.min(160, Math.round((W - vw) / 2) - 18)) + 'px');
+      view.style.width = vw + 'px'; view.style.height = vh + 'px';
+      view.style.left = Math.round((W - vw) / 2) + 'px'; view.style.top = BAR + (portrait ? 0 : Math.round((availH - vh) / 2)) + 'px';
+      canvas.style.width = Math.round(CW * s) + 'px'; canvas.style.height = Math.round(CH * s) + 'px'; canvas.style.left = Math.round(cl) + 'px';
+      canvas.style.imageRendering = Number.isInteger(s) ? 'pixelated' : 'auto';
+      if (portrait) {
+        const room = H - BAR - vh - 150;           // keep room for nudge + pads under the score panel
+        const hs = Math.max(0.25, Math.min(room / HUDR.h, (W * 0.5) / HUDR.w));
+        hud.style.display = 'block';
+        hud.style.width = Math.round(HUDR.w * hs) + 'px'; hud.style.height = Math.round(HUDR.h * hs) + 'px';
+        hud.style.left = Math.round((W - HUDR.w * hs) / 2) + 'px'; hud.style.top = (BAR + vh + 6) + 'px';
+        zoneTop = BAR + vh * 0.45;
+      } else {
+        hud.style.display = 'none';
+        zoneTop = BAR + (availH - vh) / 2 + vh * 0.3;
+      }
     }
-    window.addEventListener('resize', fit);
-    window.addEventListener('orientationchange', fit);
-    fit();
+    addEventListener('resize', layout);
+    addEventListener('orientationchange', () => setTimeout(layout, 100));
+    layout();
 
+    // Mirror the score panel while in portrait. Runs after the engine's own frame callback each frame.
+    function mirror() {
+      if (portrait && started) {
+        try { hudCtx.drawImage(canvas, HUDR.x, HUDR.y, HUDR.w, HUDR.h, 0, 0, hud.width, hud.height); } catch (e) {}
+      }
+      requestAnimationFrame(mirror);
+    }
+
+    // ---- touch controls: real multi-touch via pointer events ----------------------------------
+    // pointerId -> action currently held by that finger
+    const held = new Map();
+    function actionFor(ev) {
+      const btn = ev.target.closest && ev.target.closest('[data-act]');
+      if (btn) return +btn.dataset.act;
+      const r = app.getBoundingClientRect();
+      const y = ev.clientY - r.top, x = ev.clientX - r.left;
+      if (y < zoneTop) return null;
+      return x < r.width / 2 ? ACT.LEFT : ACT.RIGHT;
+    }
+    function light() {
+      const vals = [...held.values()];
+      $('padL').classList.toggle('on', vals.includes(ACT.LEFT));
+      $('padR').classList.toggle('on', vals.includes(ACT.RIGHT));
+      $('plunger').classList.toggle('on', vals.includes(ACT.PLUNGER));
+    }
+    function press(ev) {
+      if (ev.pointerType === 'mouse') return;               // desktop mouse keeps the engine's own controls
+      if (ev.target.closest && ev.target.closest('#bar')) return;
+      const a = actionFor(ev);
+      if (a === null) return;
+      ev.preventDefault();
+      held.set(ev.pointerId, a); input(a, 1); light();
+    }
+    function release(ev) {
+      if (!held.has(ev.pointerId)) return;
+      const a = held.get(ev.pointerId);
+      held.delete(ev.pointerId); input(a, 0); light();
+    }
+    document.addEventListener('pointerdown', press, { passive: false });
+    document.addEventListener('pointerup', release);
+    document.addEventListener('pointercancel', release);
+    // Stop the browser from synthesizing mouse events from touches (and from scrolling/zooming).
+    document.addEventListener('touchstart', (e) => { if (!(e.target.closest && e.target.closest('#bar'))) e.preventDefault(); }, { passive: false });
+    document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+    function releaseAll() { for (const a of held.values()) input(a, 0); held.clear(); light(); }
+    addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { releaseAll(); if (M && started && !M._bliss_is_paused()) M._bliss_pause(); syncPause(); } });
+
+    // ---- buttons ----------------------------------------------------------------------------
+    const bPause = $('bPause');
+    function syncPause() { const p = M && started && M._bliss_is_paused(); bPause.classList.toggle('on', !!p); bPause.textContent = p ? 'Resume' : 'Pause'; }
+    $('bNew').addEventListener('click', () => { if (M && started) { M._bliss_new_game(); syncPause(); canvas.focus(); } });
+    bPause.addEventListener('click', () => { if (M && started) { M._bliss_toggle_pause(); syncPause(); canvas.focus(); } });
+    // keep keyboard focus on the game canvas after taps on the bar
+    $('bar').addEventListener('pointerup', () => setTimeout(() => canvas.focus({ preventScroll: true }), 0));
+
+    // ---- boot -------------------------------------------------------------------------------
+    // Keep the WebGL back buffer readable so the score panel can be mirrored (drawImage) in portrait.
+    const origGetContext = canvas.getContext.bind(canvas);
+    canvas.getContext = (type, attrs) => origGetContext(type, Object.assign({}, attrs || {}, { preserveDrawingBuffer: true }));
+    let langChecked = false;
     try {
-      const M = await createPinball({
+      M = await createPinball({
         canvas,
-        blissDataDir: '/data', // open-cadet files are preloaded here at build time
+        blissDataDir: '/data',
         locateFile: (name) => new URL('./game/' + name, location.href).href,
         onBlissEvent(type, json) {
-          if (type === 'started') {
-            statusEl.style.display = 'none';
-            canvas.focus();
-            // Note: this port defaults to language "ru_xp" (Russian XP strings).
-            // Switching with bliss_set_language('en') restarts the game instance, so do it
-            // only once here if Russian text shows up on a real device (see PLAN.md).
+          if (type !== 'started') return;
+          started = true;
+          statusEl.style.display = 'none';
+          canvas.focus();
+          // This port defaults to Russian XP strings. Switch to English once (restarts the instance; saved to settings).
+          if (!langChecked) {
+            langChecked = true;
+            const lang = JSON.parse(M.UTF8ToString(M._bliss_get_options())).language;
+            if (lang !== 'en') M.ccall('bliss_set_language', 'number', ['string'], ['en']); // restarts the game; no second 'started' event
           }
+          syncPause();
         },
       });
       window.pinball = M;
+      requestAnimationFrame(mirror);
     } catch (err) {
       statusEl.textContent = 'Failed to load: ' + err.message;
       console.error(err);
