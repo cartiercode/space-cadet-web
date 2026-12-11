@@ -1,6 +1,6 @@
 # Space Cadet Pinball: Web + Telegram Mini App MVP Plan
 
-Status as of Thu Dec 10, 2026 (evening). Working branch: `wasm-mvp` in `cartiercode/space-cadet-web`. **M0 and M1 are done** (verified with real touch emulation in headless Chrome). Nothing is deployed. GitHub Pages is not enabled. `cartiercode/space-cadet-web` stays public (Chris confirmed).
+Status as of Thu Dec 10, 2026 (night). Working branch: `wasm-mvp` in `cartiercode/space-cadet-web`. **M0 and M1 done. M2 code done, pending a real-device / real-Telegram check. M3 is live:** GitHub Pages serves `wasm-mvp` (root) at https://cartiercode.github.io/space-cadet-web/ (Chris approved). The repo stays public.
 
 ## 1. Where things stand
 
@@ -51,9 +51,9 @@ One static page, `index.html`, that:
 |---|---|---|
 | **M0** | Local WASM boot with CC0 assets | **Done.** Build committed on `wasm-mvp`; loads locally on desktop and mobile viewports with no console errors (only a favicon 404). |
 | **M1** | Touch controls and portrait layout | **Done (Dec 10).** Left/right flippers by multi-touch, hold-to-pull plunger launches the ball, nudge L/U/R, New Game, Pause all verified with CDP `Input.dispatchTouchEvent` on portrait phone, landscape phone and desktop (keyboard). Portrait uses the **crop** layout (see section 5), not rotation. English UI confirmed. |
-| **M2** | Telegram shell integration | Opened via a Telegram test link: expands to full height, no swipe-down close during play, content is clear of Telegram's header and safe areas, sound plays after the first tap, BackButton pauses or exits cleanly, and the game pauses on `visibilitychange`. |
-| **M3** | GitHub Pages deploy (Actions) | **Gated on Chris's approval and on accepting the licensing verdict in section 2.** `https://cartiercode.github.io/space-cadet-web/` serves the game over HTTPS with correct MIME types (`application/wasm`). |
-| **M4** | BotFather + Mini App link + device smoke test | Chris creates the bot and sets the Mini App URL. The QA matrix in section 6 passes on iOS Telegram, Android Telegram and desktop Telegram. |
+| **M2** | Telegram shell integration | **Code done (Dec 10), pending real-device check.** Inside Telegram only: `ready()`, `expand()`, `disableVerticalSwipes()` (7.7+), closing confirmation while a game is active (6.2+), device + content safe-area insets via CSS vars and events, BackButton (pauses a running game, otherwise closes), pause on `visibilitychange` and Telegram `deactivated`, iOS audio unlock on first gesture (resume + silent buffer), black header/background/bottom-bar colors, light haptics on flipper press with a toggle. Verified with a mock `Telegram.WebApp` in headless Chrome (`tests/telegram_mock.py`); plain web unaffected. |
+| **M3** | GitHub Pages deploy | **Live (Dec 10).** Deploy-from-branch source: `wasm-mvp`, root, with `.nojekyll`. https://cartiercode.github.io/space-cadet-web/ returns 200 over HTTPS; `.wasm` served as `application/wasm`; the game boots on desktop and portrait in headless Chrome with no failed requests. No Actions workflow needed. |
+| **M4** | BotFather + Mini App link + device smoke test | **Next.** Chris creates the bot and sets the Mini App URL (see `TELEGRAM.md`). The QA matrix in section 6 and the real-Telegram M2 checks run on iOS Telegram, Android Telegram and desktop Telegram. |
 
 ## 5. Technical choices
 
@@ -79,12 +79,11 @@ One static page, `index.html`, that:
 - [x] favicon (inline SVG)
 - [ ] License files and not-affiliated notice in the footer or About (`licenses/` is committed)
 
-### GitHub Pages (Chris approves before enabling)
-- [ ] Add `.github/workflows/pages.yml`: `actions/checkout`, `upload-pages-artifact` (path `.`, excluding docs if wanted), `deploy-pages`; trigger `workflow_dispatch` only, so nothing deploys by surprise
-- [ ] Turn off failure notifications if the workflow emails Chris (standing preference)
-- [ ] Settings, Pages, Source = **GitHub Actions** (Chris)
-- [ ] URL is `https://cartiercode.github.io/space-cadet-web/` (project path `/space-cadet-web/`); all asset URLs stay relative
-- [ ] HTTPS is automatic; confirm the `.wasm` MIME type is `application/wasm`
+### GitHub Pages (done, Dec 10, with Chris's approval)
+- [x] Source = deploy from branch `wasm-mvp`, folder `/` (legacy build, no Actions workflow)
+- [x] `.nojekyll` added
+- [x] URL `https://cartiercode.github.io/space-cadet-web/` (project path `/space-cadet-web/`); asset URLs are relative, so they resolve under the base path
+- [x] HTTPS enforced; `.wasm` served as `application/wasm`
 
 ### BotFather (Chris does all of these; the bot token never goes in the repo)
 - [ ] `/newbot`, choose a name and a username ending in `bot`; store the token privately (not in git)
@@ -115,6 +114,6 @@ One static page, `index.html`, that:
 
 ## 8. Next 3 actions
 
-1. **Builder (M2):** Telegram shell checks on a real client: safe areas, back button, pause on minimize, iOS audio unlock; check real phones via a temporary tunnel or a Pages preview after approval.
-2. **Chris:** accept or reject the licensing verdict (section 2) for a public Pages deploy, and decide whether public is OK for this repo.
-3. **Chris (after M2):** approve enabling GitHub Pages via Actions; then do the BotFather steps (M4).
+1. **Chris:** BotFather setup per `TELEGRAM.md` (M4), then open the Mini App on iPhone, Android and desktop Telegram and run the smoke-test list there.
+2. **Builder:** fix anything the real-device check finds (safe areas, audio on iOS, back button behavior).
+3. **Later:** leaderboards / score sharing / Stars are out of MVP scope.
