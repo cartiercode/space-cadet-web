@@ -16,6 +16,8 @@
     #app { position: fixed; left: 0; right: 0;
            top: calc(env(safe-area-inset-top, 0px) + var(--top));
            bottom: calc(env(safe-area-inset-bottom, 0px) + var(--bottom)); }
+    :root { --safe-top: 0px; --safe-bottom: 0px; }
+    body.in-telegram #app { top: calc(var(--safe-top) + var(--top)); bottom: calc(var(--safe-bottom) + var(--bottom)); }
     #bar { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; gap: 8px; align-items: center; justify-content: center; }
     .btn { border: 1px solid rgba(150,200,255,.45); background: var(--ui); color: #cfe6ff; border-radius: 10px;
            font: 600 14px system-ui, sans-serif; padding: 0 14px; height: 34px; touch-action: none; cursor: pointer; }
@@ -49,6 +51,7 @@
     <div id="bar">
       <button class="btn" id="bNew" tabindex="-1">New Game</button>
       <button class="btn" id="bPause" tabindex="-1">Pause</button>
+      <button class="btn" id="bHaptic" tabindex="-1" hidden>Vibrate: on</button>
     </div>
     <div id="view"><canvas id="game" tabindex="0"></canvas></div>
     <canvas id="hud" width="208" height="392"></canvas>
@@ -85,22 +88,72 @@
     if (isTouch) document.body.classList.add('touch');
     const input = (a, d) => { if (M && started) M._bliss_input(a, d); };
 
-    // ---- Telegram Mini App shell ------------------------------------------------------------
-    const tg = window.Telegram && window.Telegram.WebApp;
-    const inTelegram = !!(tg && tg.platform && tg.platform !== 'unknown');
-    if (inTelegram) {
-      tg.ready(); tg.expand();
-      try { tg.setHeaderColor('#000000'); tg.setBackgroundColor('#000000'); } catch (e) {}
-      try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) {}
-      const insets = () => {
-        const sa = tg.contentSafeAreaInset || tg.safeAreaInset || {};
-        document.documentElement.style.setProperty('--top', (sa.top || 0) + 'px');
-        document.documentElement.style.setProperty('--bottom', (sa.bottom || 0) + 'px');
-        layout();
-      };
-      ['contentSafeAreaChanged', 'safeAreaChanged', 'viewportChanged'].forEach((e) => tg.onEvent && tg.onEvent(e, insets));
-      insets();
+  // ---- Telegram Mini App shell (M2). Every call is guarded so the plain web build is unaffected. ----
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const inTelegram = !!(tg && tg.platform && tg.platform !== 'unknown');
+  const tgVer = (v) => { try { return !!(tg.isVersionAtLeast && tg.isVersionAtLeast(v)); } catch (e) { return false; } };
+  const tgTry = (fn) => { try { fn(); } catch (e) { console.warn('[tg]', e); } };
+  let gameActive = false;   // New Game pressed and not paused
+  let hapticsOn = true;
+  try { hapticsOn = localStorage.getItem('scpb-haptics') !== 'off'; } catch (e) {}
+
+  function tgInsets() {
+    // Device safe area (notch, home indicator) plus Telegram's own UI (header, fullscreen controls).
+    const sa = tg.safeAreaInset || {}, ca = tg.contentSafeAreaInset || {};
+    const root = document.documentElement.style;
+    root.setProperty('--safe-top', (sa.top || 0) + 'px');
+    root.setProperty('--safe-bottom', (sa.bottom || 0) + 'px');
+    root.setProperty('--top', (ca.top || 0) + 'px');
+    root.setProperty('--bottom', (ca.bottom || 0) + 'px');
+    layout();
+  }
+  function tgClosingConfirmation() {
+    if (!inTelegram || !tgVer('6.2')) return;
+    tgTry(() => gameActive ? tg.enableClosingConfirmation() : tg.disableClosingConfirmation());
+  }
+  function pauseGame() {
+    releaseAll();
+    if (M && started && !M._bliss_is_paused()) M._bliss_pause();
+    gameActive = false;
+    syncPause();
+    tgClosingConfirmation();
+  }
+  function hapticFlipper() {
+    if (!inTelegram || !hapticsOn || !tgVer('6.1') || !tg.HapticFeedback) return;
+    tgTry(() => tg.HapticFeedback.impactOccurred('light'));
+  }
+  function setupTelegram() {
+    if (!inTelegram) return;
+    document.body.classList.add('in-telegram');
+    tgTry(() => tg.ready());
+    tgTry(() => tg.expand());
+    tgTry(() => tg.setHeaderColor('#000000'));
+    tgTry(() => tg.setBackgroundColor('#000000'));
+    if (tgVer('7.10') && tg.setBottomBarColor) tgTry(() => tg.setBottomBarColor('#000000'));
+    if (tgVer('7.7') && tg.disableVerticalSwipes) tgTry(() => tg.disableVerticalSwipes());
+    ['safeAreaChanged', 'contentSafeAreaChanged', 'viewportChanged', 'fullscreenChanged'].forEach((e) => tg.onEvent && tg.onEvent(e, tgInsets));
+    tgInsets();
+    // Back button: first press pauses an active game; otherwise it closes the Mini App.
+    if (tg.BackButton) {
+      tgTry(() => tg.BackButton.show());
+      tg.BackButton.onClick(() => {
+        if (M && started && !M._bliss_is_paused()) pauseGame();
+        else tgTry(() => tg.close());
+      });
     }
+    // Pause when Telegram hides the Mini App (minimize, chat switch).
+    tg.onEvent && tg.onEvent('deactivated', () => pauseGame());
+    // Haptics toggle (Telegram only).
+    const hb = document.getElementById('bHaptic');
+    hb.hidden = false;
+    const syncHaptic = () => { hb.textContent = hapticsOn ? 'Vibrate: on' : 'Vibrate: off'; hb.setAttribute('aria-pressed', String(hapticsOn)); };
+    hb.addEventListener('click', () => {
+      hapticsOn = !hapticsOn;
+      try { localStorage.setItem('scpb-haptics', hapticsOn ? 'on' : 'off'); } catch (e) {}
+      syncHaptic();
+    });
+    syncHaptic();
+  }
 
     // ---- layout -----------------------------------------------------------------------------
     // Landscape / desktop: whole 600x416 canvas scaled to fit.
@@ -136,6 +189,7 @@
         zoneTop = BAR + (availH - vh) / 2 + vh * 0.3;
       }
     }
+    setupTelegram();
     addEventListener('resize', layout);
     addEventListener('orientationchange', () => setTimeout(layout, 100));
     layout();
@@ -172,6 +226,7 @@
       if (a === null) return;
       ev.preventDefault();
       held.set(ev.pointerId, a); input(a, 1); light();
+      if (a === ACT.LEFT || a === ACT.RIGHT) hapticFlipper();
     }
     function release(ev) {
       if (!held.has(ev.pointerId)) return;
@@ -186,15 +241,35 @@
     document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
     function releaseAll() { for (const a of held.values()) input(a, 0); held.clear(); light(); }
     addEventListener('blur', releaseAll);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { releaseAll(); if (M && started && !M._bliss_is_paused()) M._bliss_pause(); syncPause(); } });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 
     // ---- buttons ----------------------------------------------------------------------------
     const bPause = $('bPause');
     function syncPause() { const p = M && started && M._bliss_is_paused(); bPause.classList.toggle('on', !!p); bPause.textContent = p ? 'Resume' : 'Pause'; }
-    $('bNew').addEventListener('click', () => { if (M && started) { M._bliss_new_game(); syncPause(); canvas.focus(); } });
-    bPause.addEventListener('click', () => { if (M && started) { M._bliss_toggle_pause(); syncPause(); canvas.focus(); } });
+    $('bNew').addEventListener('click', () => { if (M && started) { M._bliss_new_game(); gameActive = true; syncPause(); tgClosingConfirmation(); canvas.focus(); } });
+    bPause.addEventListener('click', () => { if (M && started) { M._bliss_toggle_pause(); gameActive = !M._bliss_is_paused(); syncPause(); tgClosingConfirmation(); canvas.focus(); } });
     // keep keyboard focus on the game canvas after taps on the bar
     $('bar').addEventListener('pointerup', () => setTimeout(() => canvas.focus({ preventScroll: true }), 0));
+
+    // ---- audio unlock ---------------------------------------------------------------------------
+    // iOS/Safari keep WebAudio suspended until a user gesture. bliss-web resumes SDL's context on
+    // the first gesture; this adds a fallback that plays a silent buffer, which unlocks iOS audio.
+    let audioUnlocked = false;
+    function unlockAudio() {
+      const ctx = M && M.SDL2 && M.SDL2.audioContext;
+      if (!ctx) return;
+      if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
+      if (!audioUnlocked) {
+        try {
+          const src = ctx.createBufferSource();
+          src.buffer = ctx.createBuffer(1, 1, 22050);
+          src.connect(ctx.destination);
+          src.start(0);
+          audioUnlocked = true;
+        } catch (e) {}
+      }
+    }
+    ['pointerdown', 'touchend', 'keydown'].forEach((t) => window.addEventListener(t, unlockAudio, { capture: true, passive: true }));
 
     // ---- boot -------------------------------------------------------------------------------
     // Keep the WebGL back buffer readable so the score panel can be mirrored (drawImage) in portrait.
